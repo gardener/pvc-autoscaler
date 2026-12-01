@@ -393,6 +393,29 @@ var _ = Describe("Periodic Runner", func() {
 				Expect(volumeRecommendation.LastResizeTime).NotTo(BeNil())
 				Expect(volumeRecommendation.LastResizeTime.Time).To(BeTemporally("==", statusTime.Time))
 			})
+
+			It("should return an error when the PVC annotation holds a malformed last-resize-time", func() {
+				By("Recording a non-RFC3339 last-resize-time annotation on the PVC")
+				annotationPatch := client.MergeFrom(pvc.DeepCopy())
+				if pvc.Annotations == nil {
+					pvc.Annotations = map[string]string{}
+				}
+				pvc.Annotations[common.AnnotationLastResizeTime] = "not-a-timestamp"
+				Expect(k8sClient.Patch(parentCtx, pvc, annotationPatch)).To(Succeed())
+
+				volInfo := &metricssource.VolumeInfo{
+					AvailableBytes:  9 * 1024 * 1024,
+					CapacityBytes:   1024 * 1024 * 1024,
+					CapacityInodes:  1000,
+					AvailableInodes: 1000,
+				}
+
+				By("Calling updateVolumeRecommendationForPVC with an empty incoming recommendation")
+				volumeRecommendation, err := runner.updateVolumeRecommendationForPVC(nil, pvc, volInfo)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring(common.AnnotationLastResizeTime))
+				Expect(volumeRecommendation).To(Equal(v1alpha1.VolumeRecommendation{}))
+			})
 		})
 
 		Describe("#validatePVC", func() {

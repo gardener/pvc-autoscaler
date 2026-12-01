@@ -63,9 +63,7 @@ const (
 	// AnnotationLastResizeTime records the time of the most recent autoscaler-initiated
 	// resize, formatted as RFC3339. It is written atomically with the resize patch so
 	// that the cooldown anchor survives even if the subsequent PVCA status update is
-	// lost (e.g. a conflicting status write or a controller restart between the two
-	// patches). The PVCA status LastResizeTime is a cache of this value and is
-	// re-derived from the annotation when missing.
+	// lost.
 	AnnotationLastResizeTime = "pvc.autoscaling.gardener.cloud/last-resize-time"
 
 	// SchedulingGateOfflineResize is the name of the scheduling gate that the

@@ -546,9 +546,11 @@ func (r *Runner) updateVolumeRecommendationForPVC(volumeRecommendations []v1alph
 
 	if volumeRecommendation.LastResizeTime == nil {
 		if ts, ok := pvc.Annotations[common.AnnotationLastResizeTime]; ok {
-			if t, err := time.Parse(time.RFC3339, ts); err == nil {
-				volumeRecommendation.LastResizeTime = &metav1.Time{Time: t}
+			t, err := time.Parse(time.RFC3339, ts)
+			if err != nil {
+				return v1alpha1.VolumeRecommendation{}, fmt.Errorf("invalid %s annotation %q: %w", common.AnnotationLastResizeTime, ts, err)
 			}
+			volumeRecommendation.LastResizeTime = &metav1.Time{Time: t}
 		}
 	}
 
