@@ -6,6 +6,7 @@ package prometheus
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"time"
 
@@ -271,6 +272,63 @@ var _ = Describe("Prometheus", func() {
 					CapacityInodes:  100,
 				},
 			))
+		})
+
+		It("should drop a PVC whose identity is claimed by more than one series", func() {
+			conflicting := model.Vector{
+				&model.Sample{
+					Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+					Value:  10,
+				},
+				&model.Sample{
+					Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+					Value:  9000,
+				},
+			}
+
+			p := newSource(map[string]model.Vector{
+				availBytesQuery:  conflicting,
+				capBytesQuery:    conflicting,
+				availInodesQuery: conflicting,
+				capInodesQuery:   conflicting,
+			})
+
+			metrics, err := p.Get(context.Background())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(metrics).NotTo(HaveKey(types.NamespacedName{Namespace: "foo", Name: "pvc-a"}))
+		})
+
+		It("should drop a PVC with a non-finite or negative sample", func() {
+			p := newSource(map[string]model.Vector{
+				availBytesQuery: {
+					&model.Sample{
+						Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+						Value:  model.SampleValue(math.Inf(1)),
+					},
+				},
+				capBytesQuery: {
+					&model.Sample{
+						Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+						Value:  100,
+					},
+				},
+				availInodesQuery: {
+					&model.Sample{
+						Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+						Value:  10,
+					},
+				},
+				capInodesQuery: {
+					&model.Sample{
+						Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+						Value:  20,
+					},
+				},
+			})
+
+			metrics, err := p.Get(context.Background())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(metrics).NotTo(HaveKey(types.NamespacedName{Namespace: "foo", Name: "pvc-a"}))
 		})
 	})
 })
