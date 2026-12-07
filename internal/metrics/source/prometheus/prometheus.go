@@ -234,11 +234,13 @@ func (p *Prometheus) getMetric(ctx context.Context, query string, metrics metric
 		namespaceVal, ok := val.Metric["namespace"]
 		if !ok {
 			logger.Error(ErrMissingNamespaceLabel, "skipping metric", "query", query, "metric", val.Metric)
+
 			continue
 		}
 		nameVal, ok := val.Metric["persistentvolumeclaim"]
 		if !ok {
 			logger.Error(ErrMissingPVCLabel, "skipping metric", "query", query, "metric", val.Metric)
+
 			continue
 		}
 
