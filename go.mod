@@ -10,10 +10,10 @@ require (
 	github.com/onsi/gomega v1.44.0
 	github.com/prometheus/client_golang v1.24.1
 	github.com/prometheus/common v0.74.0
-	k8s.io/api v0.35.11
-	k8s.io/apiextensions-apiserver v0.35.11
-	k8s.io/apimachinery v0.35.11
-	k8s.io/client-go v0.35.11
+	k8s.io/api v0.35.12
+	k8s.io/apiextensions-apiserver v0.35.12
+	k8s.io/apimachinery v0.35.12
+	k8s.io/client-go v0.35.12
 	k8s.io/utils v0.0.0-20261203222508-229abab9d2c4
 	sigs.k8s.io/controller-runtime v0.23.3
 )
