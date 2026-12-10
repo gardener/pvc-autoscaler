@@ -14,7 +14,7 @@ require (
 	k8s.io/apiextensions-apiserver v0.35.12
 	k8s.io/apimachinery v0.35.12
 	k8s.io/client-go v0.35.12
-	k8s.io/utils v0.0.0-20261203222508-229abab9d2c4
+	k8s.io/utils v0.0.0-20261209134722-0fdc4ec4e9cd
 	sigs.k8s.io/controller-runtime v0.23.3
 )
 
