@@ -21,17 +21,17 @@ import (
 // conditionAggregator collects the False conditions produced for one condition
 // type during a reconcile and reduces them to a single aggregated condition.
 type conditionAggregator struct {
-	conditions       []metav1.Condition
-	defaultCondition metav1.Condition
-	problemPrefix    string
-	problemReason    string
+	conditions      []metav1.Condition
+	resultCondition metav1.Condition
+	problemPrefix   string
+	problemReason   string
 }
 
 // newRecommendationAggregator returns an aggregator for the RecommendationAvailable
 // condition.
 func newRecommendationAggregator() *conditionAggregator {
 	return &conditionAggregator{
-		defaultCondition: metav1.Condition{
+		resultCondition: metav1.Condition{
 			Type:    string(v1alpha1.ConditionTypeRecommendationAvailable),
 			Status:  metav1.ConditionTrue,
 			Reason:  ReasonRecommendationsProvided,
@@ -46,7 +46,7 @@ func newRecommendationAggregator() *conditionAggregator {
 // collects the cases where no PersistentVolumeClaims could be matched.
 func newPVCsMatchedAggregator() *conditionAggregator {
 	return &conditionAggregator{
-		defaultCondition: metav1.Condition{
+		resultCondition: metav1.Condition{
 			Type:    string(v1alpha1.ConditionTypePVCsMatched),
 			Status:  metav1.ConditionTrue,
 			Reason:  ReasonPVCsMatched,
@@ -61,7 +61,7 @@ func newPVCsMatchedAggregator() *conditionAggregator {
 // condition, collecting the ways the configuration is unsupported.
 func newConfigSupportedAggregator() *conditionAggregator {
 	return &conditionAggregator{
-		defaultCondition: metav1.Condition{
+		resultCondition: metav1.Condition{
 			Type:    string(v1alpha1.ConditionTypeConfigSupported),
 			Status:  metav1.ConditionTrue,
 			Reason:  ReasonConfigSupported,
@@ -81,13 +81,13 @@ func (c *conditionAggregator) addCondition(condition metav1.Condition) {
 }
 
 // getAggregatedCondition reduces all aggregated failures into a single False
-// condition. If no conditions were aggregated it returns defaultCondition.
+// condition. If no conditions were aggregated it returns resultCondition.
 func (c *conditionAggregator) getAggregatedCondition() metav1.Condition {
 	if len(c.conditions) == 0 {
-		return c.defaultCondition
+		return c.resultCondition
 	}
 
-	return buildAggregatedCondition(c.defaultCondition.Type, metav1.ConditionFalse, c.problemPrefix, c.problemReason, c.conditions)
+	return buildAggregatedCondition(c.resultCondition.Type, metav1.ConditionFalse, c.problemPrefix, c.problemReason, c.conditions)
 }
 
 // resizingConditionAggregator collects the per-PVC Resizing conditions (any status) and
@@ -215,9 +215,9 @@ func (c statusConditions) list() []metav1.Condition {
 	}
 }
 
-// determineErrorStatusConditions classifies a [pvcfetcher.Fetcher] error into the condition
+// determineConditionsFromPVCFetchError classifies a [pvcfetcher.Fetcher] error into the condition
 // set and returns the reason and message explaining why the fetch failed.
-func determineErrorStatusConditions(err error) (conditions statusConditions, reason, message string) {
+func determineConditionsFromPVCFetchError(err error) (conditions statusConditions, reason, message string) {
 	conditions = newStatusConditions()
 	reason, message = ReasonReconcile, "PersistentVolumeClaims could not be fetched"
 
@@ -225,18 +225,18 @@ func determineErrorStatusConditions(err error) (conditions statusConditions, rea
 	case errors.Is(err, pvcfetcher.ErrTargetScaledToZero):
 		// The target workload is scaled to zero, so having no PersistentVolumeClaims
 		// is expected.
-		conditions.recommendationAvailable.defaultCondition = emptyCondition(v1alpha1.ConditionTypeRecommendationAvailable)
+		conditions.recommendationAvailable.resultCondition = emptyCondition(v1alpha1.ConditionTypeRecommendationAvailable)
 	case errors.Is(err, pvcfetcher.ErrNoPodsFound), errors.Is(err, pvcfetcher.ErrNoPVCsFound):
 		reason, message = ReasonNoPVCsMatched, fmt.Sprintf("No PersistentVolumeClaims found for PersistentVolumeClaimAutoscaler: %s", err.Error())
-		conditions.pvcsMatched.defaultCondition = newFalseCondition(v1alpha1.ConditionTypePVCsMatched, reason, message)
-		conditions.recommendationAvailable.defaultCondition = newFalseCondition(v1alpha1.ConditionTypeRecommendationAvailable, reason, message)
+		conditions.pvcsMatched.resultCondition = newFalseCondition(v1alpha1.ConditionTypePVCsMatched, reason, message)
+		conditions.recommendationAvailable.resultCondition = newFalseCondition(v1alpha1.ConditionTypeRecommendationAvailable, reason, message)
 	case errors.Is(err, selectorfetcher.ErrNoScaleSubresource):
-		reason, message = ReasonNoScaleSubresource, fmt.Sprintf("Target of PersistentVolumeClaimAutoscaler does not expose a scale subresource: %s", err.Error())
-		conditions.configSupported.defaultCondition = newFalseCondition(v1alpha1.ConditionTypeConfigSupported, reason, message)
-		conditions.recommendationAvailable.defaultCondition = newFalseCondition(v1alpha1.ConditionTypeRecommendationAvailable, reason, message)
+		reason, message = ReasonNoScaleSubresource, fmt.Sprintf("No scale subresource for PersistentVolumeClaimAutoscaler: %s", err.Error())
+		conditions.configSupported.resultCondition = newFalseCondition(v1alpha1.ConditionTypeConfigSupported, reason, message)
+		conditions.recommendationAvailable.resultCondition = newFalseCondition(v1alpha1.ConditionTypeRecommendationAvailable, reason, message)
 	default:
 		reason, message = ReasonPVCFetchError, fmt.Sprintf("Failed to fetch PersistentVolumeClaims for PersistentVolumeClaimAutoscaler: %s", err.Error())
-		conditions.recommendationAvailable.defaultCondition = newFalseCondition(v1alpha1.ConditionTypeRecommendationAvailable, reason, message)
+		conditions.recommendationAvailable.resultCondition = newFalseCondition(v1alpha1.ConditionTypeRecommendationAvailable, reason, message)
 	}
 
 	return conditions, reason, message

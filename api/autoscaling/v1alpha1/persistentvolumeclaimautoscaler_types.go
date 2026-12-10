@@ -205,7 +205,7 @@ const (
 	// indicating whether recommendations have been successfully computed.
 	ConditionTypeRecommendationAvailable PersistentVolumeClaimAutoscalerConditionType = "RecommendationAvailable"
 	// ConditionTypePVCsMatched represents the type of condition indicating whether
-	// PersistentVolumeClaims could be matched for the PersistentVolumeClaimAutoscaler.
+	// PersistentVolumeClaims have been matched for the PersistentVolumeClaimAutoscaler.
 	ConditionTypePVCsMatched PersistentVolumeClaimAutoscalerConditionType = "PVCsMatched"
 	// ConditionTypeConfigSupported represents the type of condition indicating
 	// whether the PersistentVolumeClaimAutoscaler configuration is supported.

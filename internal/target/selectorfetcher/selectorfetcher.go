@@ -10,7 +10,6 @@ import (
 	"fmt"
 
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -25,8 +24,8 @@ var (
 	// ErrNoRESTMapper is returned when the [Fetcher] is configured without a REST mapper.
 	ErrNoRESTMapper = errors.New("no REST mapper provided")
 
-	// ErrNoScaleSubresource is returned when the target does not expose a scale subresource.
-	ErrNoScaleSubresource = errors.New("target does not expose a scale subresource")
+	// ErrNoScaleSubresource is returned when the [Fetcher] cannot get a scale subresource for the target reference.
+	ErrNoScaleSubresource = errors.New("no scale subresource")
 )
 
 // Fetcher is an interface that can be used to fetch the label selector from
@@ -110,15 +109,12 @@ func (f *selectorFetcher) Fetch(ctx context.Context, namespace string, targetRef
 }
 
 func (f *selectorFetcher) scaleForResourceMappings(ctx context.Context, namespace, name string, mappings []*apimeta.RESTMapping) (*autoscalingv1.Scale, error) {
-	var (
-		errs          = []error{}
-		isUnsupported = true
-	)
-
 	// make sure we handle an empty set of mappings
 	if len(mappings) == 0 {
 		return nil, fmt.Errorf("%w: unrecognized resource", ErrNoScaleSubresource)
 	}
+
+	errs := []error{}
 	for _, mapping := range mappings {
 		targetGR := mapping.Resource.GroupResource()
 		scale, err := f.scaleClient.Scales(namespace).Get(ctx, targetGR, name, metav1.GetOptions{})
@@ -126,17 +122,8 @@ func (f *selectorFetcher) scaleForResourceMappings(ctx context.Context, namespac
 			return scale, nil
 		}
 
-		// A NotFound or MethodNotSupported error on the /scale subresource means
-		// the target resource does not expose a scale subresource.
-		if !apierrors.IsNotFound(err) && !apierrors.IsMethodNotSupported(err) {
-			isUnsupported = false
-		}
 		errs = append(errs, err)
 	}
 
-	if isUnsupported {
-		return nil, fmt.Errorf("%w: %w", ErrNoScaleSubresource, errors.Join(errs...))
-	}
-
-	return nil, errors.Join(errs...)
+	return nil, fmt.Errorf("%w: %w", ErrNoScaleSubresource, errors.Join(errs...))
 }

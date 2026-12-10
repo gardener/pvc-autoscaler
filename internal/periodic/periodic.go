@@ -81,7 +81,7 @@ const (
 	ReasonNoPVCsMatched = "NoPersistentVolumeClaimsMatched"
 	// ReasonPVCsMatched indicates that PersistentVolumeClaims were matched for the PVCA.
 	ReasonPVCsMatched = "PersistentVolumeClaimsMatched"
-	// ReasonNoScaleSubresource indicates that the target does not expose a scale subresource.
+	// ReasonNoScaleSubresource indicates an error occurred while fetching the scale subresource.
 	ReasonNoScaleSubresource = "NoScaleSubresource"
 	// ReasonConfigSupported indicates that the PVCA configuration is supported.
 	ReasonConfigSupported = "ConfigurationSupported"
@@ -302,7 +302,7 @@ func (r *Runner) fetchPVCsForPVCAs(ctx context.Context, logger logr.Logger, pers
 
 		persistentVolumeClaims, err := r.pvcFetcher.Fetch(ctx, &pvca)
 		if err != nil {
-			conditions, reason, message := determineErrorStatusConditions(err)
+			conditions, reason, message := determineConditionsFromPVCFetchError(err)
 			conditions.markResizingUnknown(pvca.Status.Conditions, reason, message)
 
 			if errors.Is(err, pvcfetcher.ErrNoPodsFound) || errors.Is(err, pvcfetcher.ErrNoPVCsFound) || errors.Is(err, pvcfetcher.ErrTargetScaledToZero) {
