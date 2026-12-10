@@ -33,6 +33,7 @@ import (
 	"github.com/gardener/pvc-autoscaler/internal/healthcheck"
 	"github.com/gardener/pvc-autoscaler/internal/metrics"
 	metricssource "github.com/gardener/pvc-autoscaler/internal/metrics/source"
+	"github.com/gardener/pvc-autoscaler/internal/ownership"
 	"github.com/gardener/pvc-autoscaler/internal/target/pvcfetcher"
 	"github.com/gardener/pvc-autoscaler/internal/utils"
 	"github.com/gardener/pvc-autoscaler/internal/version"
@@ -283,11 +284,11 @@ func (r *Runner) reconcileAll(ctx context.Context) error {
 // object keys that manage them, which is used to detect [corev1.PersistentVolumeClaim] claimed by more than one [v1alpha1.PersistentVolumeClaimAutoscaler].
 func (r *Runner) fetchPVCsForPVCAs(ctx context.Context, logger logr.Logger, persistentVolumeClaimAutoscalers []v1alpha1.PersistentVolumeClaimAutoscaler) (
 	map[*v1alpha1.PersistentVolumeClaimAutoscaler][]*corev1.PersistentVolumeClaim,
-	map[string][]string,
+	map[string][]*v1alpha1.PersistentVolumeClaimAutoscaler,
 ) {
 	var (
 		pvcaToPVCsMap  = make(map[*v1alpha1.PersistentVolumeClaimAutoscaler][]*corev1.PersistentVolumeClaim, len(persistentVolumeClaimAutoscalers))
-		pvcToOwnersMap = map[string][]string{}
+		pvcToOwnersMap = map[string][]*v1alpha1.PersistentVolumeClaimAutoscaler{}
 	)
 
 	for _, pvca := range persistentVolumeClaimAutoscalers {
@@ -335,11 +336,71 @@ func (r *Runner) fetchPVCsForPVCAs(ctx context.Context, logger logr.Logger, pers
 
 		for _, pvc := range persistentVolumeClaims {
 			key := client.ObjectKeyFromObject(pvc).String()
-			pvcToOwnersMap[key] = append(pvcToOwnersMap[key], pvcaKey.String())
+			pvcToOwnersMap[key] = append(pvcToOwnersMap[key], &pvca)
 		}
 	}
 
 	return pvcaToPVCsMap, pvcToOwnersMap
+}
+
+// pvcaKeys returns the namespaced-name keys of the given
+// [v1alpha1.PersistentVolumeClaimAutoscaler] objects, sorted for stable log and
+// condition messages.
+func pvcaKeys(pvcas []*v1alpha1.PersistentVolumeClaimAutoscaler) []string {
+	keys := make([]string, 0, len(pvcas))
+	for _, pvca := range pvcas {
+		keys = append(keys, client.ObjectKeyFromObject(pvca).String())
+	}
+	slices.Sort(keys)
+
+	return keys
+}
+
+// handleAmbiguousPVCA resolves a [corev1.PersistentVolumeClaim] claimed by more
+// than one [v1alpha1.PersistentVolumeClaimAutoscaler].
+func (r *Runner) handleAmbiguousPVCA(
+	logger logr.Logger,
+	pvca *v1alpha1.PersistentVolumeClaimAutoscaler,
+	pvc *corev1.PersistentVolumeClaim,
+	owners []*v1alpha1.PersistentVolumeClaimAutoscaler,
+	recommendationConditions *recommendationsConditionAggregator,
+) bool {
+	pvcObjKey := client.ObjectKeyFromObject(pvc)
+	ownerKeys := pvcaKeys(owners)
+	controller := ownership.Controller(owners)
+	controllerKey := client.ObjectKeyFromObject(controller)
+
+	if controllerKey != client.ObjectKeyFromObject(pvca) {
+		logger.Info("not autoscaling persistentvolumeclaim because another persistentvolumeclaimautoscaler controls it", "controller", controllerKey, "pvcas", strings.Join(ownerKeys, ", "))
+		r.eventRecorder.Eventf(
+			pvca,
+			corev1.EventTypeWarning,
+			"AmbiguousPersistentVolumeClaimAutoscaler",
+			"not autoscaling PersistentVolumeClaim %s: it is controlled by PersistentVolumeClaimAutoscaler %s",
+			pvcObjKey,
+			controllerKey,
+		)
+		recommendationConditions.addCondition(metav1.Condition{
+			Type:    string(v1alpha1.ConditionTypeRecommendationAvailable),
+			Status:  metav1.ConditionFalse,
+			Reason:  ReasonAmbiguousPVCA,
+			Message: fmt.Sprintf("PersistentVolumeClaim %s is scaled by multiple PersistentVolumeClaimAutoscalers (%s) and is controlled by %s; this PersistentVolumeClaimAutoscaler will not autoscale it", pvcObjKey, strings.Join(ownerKeys, ", "), controllerKey),
+		})
+
+		return true
+	}
+
+	logger.Info("autoscaling persistentvolumeclaim claimed by multiple persistentvolumeclaimautoscalers as its controller", "pvcas", strings.Join(ownerKeys, ", "))
+	r.eventRecorder.Eventf(
+		pvc,
+		corev1.EventTypeWarning,
+		"AmbiguousPersistentVolumeClaimAutoscaler",
+		"PersistentVolumeClaim is scaled by multiple PersistentVolumeClaimAutoscalers (%s); it is controlled by %s",
+		strings.Join(ownerKeys, ", "),
+		controllerKey,
+	)
+
+	return false
 }
 
 // reconcilePVCA reconciles one [v1alpha1.PersistentVolumeClaimAutoscaler]
@@ -349,7 +410,7 @@ func (r *Runner) reconcilePVCA(
 	logger logr.Logger,
 	pvca *v1alpha1.PersistentVolumeClaimAutoscaler,
 	pvcs []*corev1.PersistentVolumeClaim,
-	pvcToOwnersMap map[string][]string,
+	pvcToOwnersMap map[string][]*v1alpha1.PersistentVolumeClaimAutoscaler,
 	metricsData metricssource.Metrics,
 ) {
 	logger = logger.WithValues("pvca", client.ObjectKeyFromObject(pvca))
@@ -378,15 +439,9 @@ func (r *Runner) reconcilePVCA(
 		logger := logger.WithValues("pvc", pvcObjKey)
 
 		if owners, ok := pvcToOwnersMap[pvcObjKey.String()]; ok && len(owners) > 1 {
-			logger.Info("skipping persistentvolumeclaim because it is scaled by multiple persistentvolumeclaimautoscalers", "pvcas", strings.Join(owners, ", "))
-			recommendationConditions.addCondition(metav1.Condition{
-				Type:    string(v1alpha1.ConditionTypeRecommendationAvailable),
-				Status:  metav1.ConditionFalse,
-				Reason:  ReasonAmbiguousPVCA,
-				Message: fmt.Sprintf("PersistentVolumeClaim %s is scaled by multiple PersistentVolumeClaimAutoscalers: %s", pvcObjKey, strings.Join(owners, ", ")),
-			})
-
-			continue
+			if r.handleAmbiguousPVCA(logger, pvca, pvc, owners, recommendationConditions) {
+				continue
+			}
 		}
 
 		// Get a fresh copy of the pvc object.
