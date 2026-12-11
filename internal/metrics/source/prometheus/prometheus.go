@@ -24,9 +24,9 @@ var (
 	// ErrNoPrometheusAddress is an error, which is returned when no Prometheus
 	// endpoint address was configured.
 	ErrNoPrometheusAddress = errors.New("no address specified")
-	// ErrMissingNamespaceLabel is logged when a metric series lacks the namespace label.
+	// ErrMissingNamespaceLabel is an error indicating that a metric series lacks the namespace label.
 	ErrMissingNamespaceLabel = errors.New("metric does not provide namespace label")
-	// ErrMissingPVCLabel is logged when a metric series lacks the persistentvolumeclaim label.
+	// ErrMissingPVCLabel is an error indicating that a metric series lacks the persistentvolumeclaim label.
 	ErrMissingPVCLabel = errors.New("metric does not provide persistentvolumeclaim label")
 )
 
