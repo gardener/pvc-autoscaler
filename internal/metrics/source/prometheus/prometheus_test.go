@@ -235,5 +235,42 @@ var _ = Describe("Prometheus", func() {
 				Not(HaveKey(types.NamespacedName{Namespace: "foo", Name: "pvc-incomplete"})),
 			))
 		})
+
+		It("should skip series missing identity labels instead of aborting the whole fetch", func() {
+			withMissingLabels := model.Vector{
+				&model.Sample{
+					Metric: model.Metric{"namespace": "ns1", "persistentvolumeclaim": "pvc1"},
+					Value:  100,
+				},
+				&model.Sample{
+					Metric: model.Metric{"namespace": "ns2"},
+					Value:  200,
+				},
+				&model.Sample{
+					Metric: model.Metric{"persistentvolumeclaim": "pvc3"},
+					Value:  300,
+				},
+			}
+
+			p := newSource(map[string]model.Vector{
+				availBytesQuery:  withMissingLabels,
+				capBytesQuery:    withMissingLabels,
+				availInodesQuery: withMissingLabels,
+				capInodesQuery:   withMissingLabels,
+			})
+
+			metrics, err := p.Get(context.Background())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(metrics).To(HaveLen(1))
+			Expect(metrics).To(HaveKeyWithValue(
+				types.NamespacedName{Namespace: "ns1", Name: "pvc1"},
+				&metricssource.VolumeInfo{
+					AvailableBytes:  100,
+					CapacityBytes:   100,
+					AvailableInodes: 100,
+					CapacityInodes:  100,
+				},
+			))
+		})
 	})
 })

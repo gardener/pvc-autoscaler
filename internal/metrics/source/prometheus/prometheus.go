@@ -20,9 +20,15 @@ import (
 	metricssource "github.com/gardener/pvc-autoscaler/internal/metrics/source"
 )
 
-// ErrNoPrometheusAddress is an error, which is returned when no Prometheus
-// endpoint address was configured.
-var ErrNoPrometheusAddress = errors.New("no address specified")
+var (
+	// ErrNoPrometheusAddress is an error, which is returned when no Prometheus
+	// endpoint address was configured.
+	ErrNoPrometheusAddress = errors.New("no address specified")
+	// ErrMissingNamespaceLabel is an error indicating that a metric series lacks the namespace label.
+	ErrMissingNamespaceLabel = errors.New("metric does not provide namespace label")
+	// ErrMissingPVCLabel is an error indicating that a metric series lacks the persistentvolumeclaim label.
+	ErrMissingPVCLabel = errors.New("metric does not provide persistentvolumeclaim label")
+)
 
 // Prometheus is an implementation of [metricssource.Source], which collects metrics
 // about persistent volume claims from a Prometheus instance.
@@ -227,11 +233,15 @@ func (p *Prometheus) getMetric(ctx context.Context, query string, metrics metric
 	for _, val := range vector {
 		namespaceVal, ok := val.Metric["namespace"]
 		if !ok {
-			return fmt.Errorf("metric does not provide namespace label: %v", val)
+			logger.Error(ErrMissingNamespaceLabel, "skipping metric", "query", query, "metric", val.Metric)
+
+			continue
 		}
 		nameVal, ok := val.Metric["persistentvolumeclaim"]
 		if !ok {
-			return fmt.Errorf("metric does not provide persistentvolumeclaim label: %v", val)
+			logger.Error(ErrMissingPVCLabel, "skipping metric", "query", query, "metric", val.Metric)
+
+			continue
 		}
 
 		key := types.NamespacedName{
