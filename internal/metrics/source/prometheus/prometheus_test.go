@@ -6,6 +6,7 @@ package prometheus
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"time"
 
@@ -234,6 +235,100 @@ var _ = Describe("Prometheus", func() {
 				),
 				Not(HaveKey(types.NamespacedName{Namespace: "foo", Name: "pvc-incomplete"})),
 			))
+		})
+
+		It("should skip series missing identity labels instead of aborting the whole fetch", func() {
+			withMissingLabels := model.Vector{
+				&model.Sample{
+					Metric: model.Metric{"namespace": "ns1", "persistentvolumeclaim": "pvc1"},
+					Value:  100,
+				},
+				&model.Sample{
+					Metric: model.Metric{"namespace": "ns2"},
+					Value:  200,
+				},
+				&model.Sample{
+					Metric: model.Metric{"persistentvolumeclaim": "pvc3"},
+					Value:  300,
+				},
+			}
+
+			p := newSource(map[string]model.Vector{
+				availBytesQuery:  withMissingLabels,
+				capBytesQuery:    withMissingLabels,
+				availInodesQuery: withMissingLabels,
+				capInodesQuery:   withMissingLabels,
+			})
+
+			metrics, err := p.Get(context.Background())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(metrics).To(HaveLen(1))
+			Expect(metrics).To(HaveKeyWithValue(
+				types.NamespacedName{Namespace: "ns1", Name: "pvc1"},
+				&metricssource.VolumeInfo{
+					AvailableBytes:  100,
+					CapacityBytes:   100,
+					AvailableInodes: 100,
+					CapacityInodes:  100,
+				},
+			))
+		})
+
+		It("should drop a PVC whose identity is claimed by more than one series", func() {
+			conflicting := model.Vector{
+				&model.Sample{
+					Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+					Value:  10,
+				},
+				&model.Sample{
+					Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+					Value:  9000,
+				},
+			}
+
+			p := newSource(map[string]model.Vector{
+				availBytesQuery:  conflicting,
+				capBytesQuery:    conflicting,
+				availInodesQuery: conflicting,
+				capInodesQuery:   conflicting,
+			})
+
+			metrics, err := p.Get(context.Background())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(metrics).NotTo(HaveKey(types.NamespacedName{Namespace: "foo", Name: "pvc-a"}))
+		})
+
+		It("should drop a PVC with a non-finite or negative sample", func() {
+			p := newSource(map[string]model.Vector{
+				availBytesQuery: {
+					&model.Sample{
+						Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+						Value:  model.SampleValue(math.Inf(1)),
+					},
+				},
+				capBytesQuery: {
+					&model.Sample{
+						Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+						Value:  100,
+					},
+				},
+				availInodesQuery: {
+					&model.Sample{
+						Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+						Value:  10,
+					},
+				},
+				capInodesQuery: {
+					&model.Sample{
+						Metric: model.Metric{"namespace": "foo", "persistentvolumeclaim": "pvc-a"},
+						Value:  20,
+					},
+				},
+			})
+
+			metrics, err := p.Get(context.Background())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(metrics).NotTo(HaveKey(types.NamespacedName{Namespace: "foo", Name: "pvc-a"}))
 		})
 	})
 })

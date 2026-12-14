@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"time"
 
@@ -20,9 +21,20 @@ import (
 	metricssource "github.com/gardener/pvc-autoscaler/internal/metrics/source"
 )
 
-// ErrNoPrometheusAddress is an error, which is returned when no Prometheus
-// endpoint address was configured.
-var ErrNoPrometheusAddress = errors.New("no address specified")
+var (
+	// ErrNoPrometheusAddress is an error, which is returned when no Prometheus
+	// endpoint address was configured.
+	ErrNoPrometheusAddress = errors.New("no address specified")
+	// ErrMissingNamespaceLabel is logged when a metric series lacks the namespace label.
+	ErrMissingNamespaceLabel = errors.New("metric does not provide namespace label")
+	// ErrMissingPVCLabel is logged when a metric series lacks the persistentvolumeclaim label.
+	ErrMissingPVCLabel = errors.New("metric does not provide persistentvolumeclaim label")
+	// ErrDuplicateIdentity is logged when more than one series in a single query
+	// maps to the same persistentvolumeclaim, making the value ambiguous.
+	ErrDuplicateIdentity = errors.New("metric identity is claimed by more than one series")
+	// ErrInvalidValue is logged when a metric sample is non-finite or negative.
+	ErrInvalidValue = errors.New("metric value is not a finite, non-negative number")
+)
 
 // Prometheus is an implementation of [metricssource.Source], which collects metrics
 // about persistent volume claims from a Prometheus instance.
@@ -224,19 +236,50 @@ func (p *Prometheus) getMetric(ctx context.Context, query string, metrics metric
 		return fmt.Errorf("expected model.Vector result, got %s", result.Type())
 	}
 
+	// Reject ambiguous entries in one query's result
+	seen := make(map[types.NamespacedName]int, len(vector))
 	for _, val := range vector {
 		namespaceVal, ok := val.Metric["namespace"]
 		if !ok {
-			return fmt.Errorf("metric does not provide namespace label: %v", val)
+			continue
 		}
 		nameVal, ok := val.Metric["persistentvolumeclaim"]
 		if !ok {
-			return fmt.Errorf("metric does not provide persistentvolumeclaim label: %v", val)
+			continue
+		}
+		seen[types.NamespacedName{Namespace: string(namespaceVal), Name: string(nameVal)}]++
+	}
+
+	for _, val := range vector {
+		namespaceVal, ok := val.Metric["namespace"]
+		if !ok {
+			logger.Error(ErrMissingNamespaceLabel, "skipping metric", "query", query, "metric", val.Metric)
+
+			continue
+		}
+		nameVal, ok := val.Metric["persistentvolumeclaim"]
+		if !ok {
+			logger.Error(ErrMissingPVCLabel, "skipping metric", "query", query, "metric", val.Metric)
+
+			continue
 		}
 
 		key := types.NamespacedName{
 			Namespace: string(namespaceVal),
 			Name:      string(nameVal),
+		}
+
+		if seen[key] > 1 {
+			logger.Error(ErrDuplicateIdentity, "skipping metric", "query", query, "metric", val.Metric)
+
+			continue
+		}
+
+		value := float64(val.Value)
+		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+			logger.Error(ErrInvalidValue, "skipping metric", "query", query, "metric", val.Metric, "value", val.Value)
+
+			continue
 		}
 
 		volInfo, exists := metrics[key]
