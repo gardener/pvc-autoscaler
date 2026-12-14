@@ -1,5 +1,7 @@
 module github.com/gardener/pvc-autoscaler
 
+toolchain go1.27.4
+
 go 1.26.0
 
 require (
