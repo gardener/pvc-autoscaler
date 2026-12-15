@@ -49,22 +49,4 @@ var _ = Describe("Ownership", func() {
 			Expect(ownership.Controller([]*v1alpha1.PersistentVolumeClaimAutoscaler{a, b})).To(BeIdenticalTo(a))
 		})
 	})
-
-	Context("#Stronger", func() {
-		It("should rank the older creationTimestamp first", func() {
-			older := pvcaWith("zzz", t0)
-			newer := pvcaWith("aaa", t0.Add(time.Minute))
-
-			Expect(ownership.Stronger(older, newer)).To(BeTrue())
-			Expect(ownership.Stronger(newer, older)).To(BeFalse())
-		})
-
-		It("should rank the lower namespaced name first when timestamps are equal", func() {
-			a := pvcaWith("aaa", t0)
-			b := pvcaWith("bbb", t0)
-
-			Expect(ownership.Stronger(a, b)).To(BeTrue())
-			Expect(ownership.Stronger(b, a)).To(BeFalse())
-		})
-	})
 })

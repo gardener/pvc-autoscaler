@@ -15,7 +15,7 @@ import (
 func Controller(owners []*v1alpha1.PersistentVolumeClaimAutoscaler) *v1alpha1.PersistentVolumeClaimAutoscaler {
 	var controller *v1alpha1.PersistentVolumeClaimAutoscaler
 	for _, owner := range owners {
-		if controller == nil || Stronger(owner, controller) {
+		if controller == nil || stronger(owner, controller) {
 			controller = owner
 		}
 	}
@@ -23,9 +23,9 @@ func Controller(owners []*v1alpha1.PersistentVolumeClaimAutoscaler) *v1alpha1.Pe
 	return controller
 }
 
-// Stronger reports whether a [v1alpha1.PersistentVolumeClaimAutoscaler] should be preferred over another
+// stronger reports whether a [v1alpha1.PersistentVolumeClaimAutoscaler] should be preferred over another
 // for a contested PersistentVolumeClaim.
-func Stronger(a, b *v1alpha1.PersistentVolumeClaimAutoscaler) bool {
+func stronger(a, b *v1alpha1.PersistentVolumeClaimAutoscaler) bool {
 	aTime := a.GetCreationTimestamp()
 	bTime := b.GetCreationTimestamp()
 	if !aTime.Equal(&bTime) {

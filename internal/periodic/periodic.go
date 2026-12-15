@@ -343,9 +343,9 @@ func pvcaKeys(pvcas []*v1alpha1.PersistentVolumeClaimAutoscaler) []string {
 	return keys
 }
 
-// handleAmbiguousPVCA resolves a [corev1.PersistentVolumeClaim] claimed by more
-// than one [v1alpha1.PersistentVolumeClaimAutoscaler].
-func (r *Runner) handleAmbiguousPVCA(
+// shouldSkipAmbiguousPVC decides whether to skip resizing a [corev1.PersistentVolumeClaim]
+// claimed by more than one [v1alpha1.PersistentVolumeClaimAutoscaler].
+func (r *Runner) shouldSkipAmbiguousPVC(
 	logger logr.Logger,
 	pvca *v1alpha1.PersistentVolumeClaimAutoscaler,
 	pvc *corev1.PersistentVolumeClaim,
@@ -425,7 +425,7 @@ func (r *Runner) reconcilePVCA(
 		logger := logger.WithValues("pvc", pvcObjKey)
 
 		if owners, ok := pvcToOwnersMap[pvcObjKey.String()]; ok && len(owners) > 1 {
-			if r.handleAmbiguousPVCA(logger, pvca, pvc, owners, conditions.recommendationAvailable) {
+			if r.shouldSkipAmbiguousPVC(logger, pvca, pvc, owners, conditions.recommendationAvailable) {
 				continue
 			}
 		}
