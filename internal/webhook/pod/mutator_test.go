@@ -54,6 +54,9 @@ var _ = Describe("Pod Mutator", func() {
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "test",
 				Namespace: namespace,
+				Annotations: map[string]string{
+					common.AnnotationPreviousSize: "1Gi",
+				},
 			},
 			Status: corev1.PersistentVolumeClaimStatus{
 				Conditions: []corev1.PersistentVolumeClaimCondition{{
@@ -252,6 +255,16 @@ var _ = Describe("Pod Mutator", func() {
 	When("the referenced PVC has no relevant condition", func() {
 		BeforeEach(func() {
 			pvcs[0].Status.Conditions = nil
+		})
+
+		It("should not add the gate", func() {
+			Expect(mutated.Spec.SchedulingGates).NotTo(ContainElement(offlineResizeGate))
+		})
+	})
+
+	When("the referenced PVC does not carry the previous-size annotation", func() {
+		BeforeEach(func() {
+			delete(pvcs[0].Annotations, common.AnnotationPreviousSize)
 		})
 
 		It("should not add the gate", func() {
