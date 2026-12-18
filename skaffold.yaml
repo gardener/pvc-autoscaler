@@ -46,6 +46,7 @@ build:
             - internal/metrics
             - internal/metrics/source
             - internal/metrics/source/prometheus
+            - internal/ownership
             - internal/periodic
             - internal/target/pvcfetcher
             - internal/target/selectorfetcher

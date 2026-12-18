@@ -988,9 +988,9 @@ var _ = Describe("Periodic Runner", func() {
 				)))
 			})
 
-			It("should set RecommendationAvailable condition to false and not enqueue when two PVCAs manage the same PVC", func() {
-				By("Creating PVCA that points to a PVC already managed by a different PVCA")
-				conflictingPVCA := createPVCA(parentCtx, "pvca-with-conflict", "", pvca.Spec.TargetRef, pvca.Spec.VolumePolicies)
+			It("should let the older PVCA keep autoscaling and mark the newer one as standing down when two PVCAs manage the same PVC", func() {
+				By("Creating a newer PVCA that points to a PVC already managed by the existing PVCA")
+				conflictingPVCA := createPVCA(parentCtx, "test-pvca-conflicting", "", pvca.Spec.TargetRef, pvca.Spec.VolumePolicies)
 				DeferCleanup(func() {
 					By("Deleting conflicting PVCA")
 					Expect(testutils.CleanupObject(parentCtx, k8sClient, conflictingPVCA)).To(Succeed())
@@ -999,23 +999,51 @@ var _ = Describe("Periodic Runner", func() {
 					}).Should(MatchError(apierrors.IsNotFound, "IsNotFound"))
 				})
 
+				By("Registering metrics that breach the storage threshold")
+				metricsSource := fake.New()
+				metricsSource.Register(&fake.Item{
+					NamespacedName:  client.ObjectKeyFromObject(pvc),
+					CapacityBytes:   1073741824,
+					AvailableBytes:  53687091,
+					CapacityInodes:  10000,
+					AvailableInodes: 10000,
+				})
+				WithMetricsSource(metricsSource)(runner)
+
+				By("Capturing events on a dedicated recorder")
+				localRecorder := record.NewFakeRecorder(128)
+				WithEventRecorder(localRecorder)(runner)
+
 				Expect(runner.reconcileAll(parentCtx)).To(Succeed())
 
-				By("Verifying the RecommendationAvailable conditions for both PVCAs")
-				for _, pvca := range []*v1alpha1.PersistentVolumeClaimAutoscaler{pvca, conflictingPVCA} {
-					updatedPVCA := &v1alpha1.PersistentVolumeClaimAutoscaler{}
-					Expect(k8sClient.Get(parentCtx, client.ObjectKeyFromObject(pvca), updatedPVCA)).To(Succeed(), "should successfully fetch pvca "+client.ObjectKeyFromObject(pvca).String())
-					Expect(updatedPVCA.Status.Conditions).To(ContainElement(And(
-						HaveField("Type", string(v1alpha1.ConditionTypeRecommendationAvailable)),
-						HaveField("Status", metav1.ConditionFalse),
-						HaveField("Reason", ReasonAmbiguousPVCA),
-					)), client.ObjectKeyFromObject(pvca).String()+" pvca should have expected condition")
-				}
+				By("Verifying the older PVCA kept autoscaling and resized the PVC")
+				var resizedPVC corev1.PersistentVolumeClaim
+				Expect(k8sClient.Get(parentCtx, client.ObjectKeyFromObject(pvc), &resizedPVC)).To(Succeed())
+				Expect(resizedPVC.Spec.Resources.Requests[corev1.ResourceStorage]).To(Equal(resource.MustParse("2Gi")))
+
+				By("Verifying the older PVCA does not report ambiguity")
+				olderPVCA := &v1alpha1.PersistentVolumeClaimAutoscaler{}
+				Expect(k8sClient.Get(parentCtx, client.ObjectKeyFromObject(pvca), olderPVCA)).To(Succeed())
+				Expect(olderPVCA.Status.Conditions).NotTo(ContainElement(
+					HaveField("Reason", ReasonAmbiguousPVCA),
+				))
+
+				By("Verifying the newer PVCA stands down with the AmbiguousPersistentVolumeClaimAutoscaler reason")
+				newerPVCA := &v1alpha1.PersistentVolumeClaimAutoscaler{}
+				Expect(k8sClient.Get(parentCtx, client.ObjectKeyFromObject(conflictingPVCA), newerPVCA)).To(Succeed())
+				Expect(newerPVCA.Status.Conditions).To(ContainElement(And(
+					HaveField("Type", string(v1alpha1.ConditionTypeRecommendationAvailable)),
+					HaveField("Status", metav1.ConditionFalse),
+					HaveField("Reason", ReasonAmbiguousPVCA),
+				)))
+
+				By("Verifying a Warning event about the conflict was recorded on the PVC")
+				Eventually(localRecorder.Events).Should(Receive(ContainSubstring("PersistentVolumeClaim is scaled by multiple PersistentVolumeClaimAutoscalers")))
 			})
 
 			It("should set RecommendationAvailable condition to true when conflict is resolved", func() {
 				By("Creating PVCA that points to a PVC already managed by a different PVCA")
-				conflictingPVCA := createPVCA(parentCtx, "pvca-with-conflict", "", pvca.Spec.TargetRef, pvca.Spec.VolumePolicies)
+				conflictingPVCA := createPVCA(parentCtx, "test-pvca-conflicting", "", pvca.Spec.TargetRef, pvca.Spec.VolumePolicies)
 				DeferCleanup(func() {
 					By("Deleting conflicting PVCA")
 					Expect(testutils.CleanupObject(parentCtx, k8sClient, conflictingPVCA)).To(Succeed())
@@ -1026,9 +1054,9 @@ var _ = Describe("Periodic Runner", func() {
 
 				Expect(runner.reconcileAll(parentCtx)).To(Succeed())
 
-				By("Verifying pvca's RecommendationAvailable condition has AmbiguousPersistentVolumeClaimAutoscaler reason")
+				By("Verifying the newer PVCA stands down with the AmbiguousPersistentVolumeClaimAutoscaler reason")
 				updatedPVCA := &v1alpha1.PersistentVolumeClaimAutoscaler{}
-				Expect(k8sClient.Get(parentCtx, client.ObjectKeyFromObject(pvca), updatedPVCA)).To(Succeed())
+				Expect(k8sClient.Get(parentCtx, client.ObjectKeyFromObject(conflictingPVCA), updatedPVCA)).To(Succeed())
 				Expect(updatedPVCA.Status.Conditions).To(ContainElement(And(
 					HaveField("Type", string(v1alpha1.ConditionTypeRecommendationAvailable)),
 					HaveField("Status", metav1.ConditionFalse),
@@ -1044,7 +1072,7 @@ var _ = Describe("Periodic Runner", func() {
 
 				Expect(runner.reconcileAll(parentCtx)).To(Succeed())
 
-				By("Verifying the RecommendationAvailable condition no longer has AmbiguousPersistentVolumeClaimAutoscaler reason")
+				By("Verifying the surviving PVCA's RecommendationAvailable condition no longer has AmbiguousPersistentVolumeClaimAutoscaler reason")
 				Expect(k8sClient.Get(parentCtx, client.ObjectKeyFromObject(pvca), updatedPVCA)).To(Succeed())
 				Expect(updatedPVCA.Status.Conditions).To(ContainElement(And(
 					HaveField("Type", string(v1alpha1.ConditionTypeRecommendationAvailable)),
