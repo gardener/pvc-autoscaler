@@ -280,7 +280,7 @@ HELM_VERSION ?= v4.3.3
 # renovate: datasource=github-releases depName=kubernetes-sigs/kind
 KIND_VERSION ?= v0.33.0
 # renovate: datasource=github-releases depName=GoogleContainerTools/skaffold
-SKAFFOLD_VERSION ?= v2.25.0
+SKAFFOLD_VERSION ?= v2.26.0
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
 KUBECTL_VERSION ?= v1.37.4
 # renovate: datasource=github-releases depName=securego/gosec
