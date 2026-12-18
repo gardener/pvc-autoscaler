@@ -19,7 +19,15 @@ spec:
       scheme: https
       bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
       tlsConfig:
-        insecureSkipVerify: true
+        insecureSkipVerify: false
+        # Must match a dnsName on the kube-rbac-proxy serving cert. This value
+        # assumes the repo's "pvc-autoscaler-" namePrefix / "pvc-autoscaler-system"
+        # namespace. Adjust it for any other overlay prefix or namespace.
+        serverName: pvc-autoscaler-controller-manager-metrics-service.pvc-autoscaler-system.svc
+        ca:
+          secret:
+            name: metrics-server-cert
+            key: ca.crt
   selector:
     matchLabels:
       control-plane: controller-manager
