@@ -5,14 +5,6 @@ metadata:
   name: manager-role
 rules:
 - apiGroups:
-  - "*"
-  resources:
-  - "*/scale"
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
   - ""
   resources:
   - events
@@ -23,28 +15,12 @@ rules:
   - ""
   resources:
   - persistentvolumeclaims
-  verbs:
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - ""
-  resources:
   - pods
   verbs:
   - get
   - list
-  - watch
   - patch
-  - update
-- apiGroups:
-  - ""
-  resources:
-  - pods/eviction
-  verbs:
-  - create
+  - watch
 - apiGroups:
   - ""
   resources:
@@ -52,23 +28,26 @@ rules:
   verbs:
   - get
 - apiGroups:
+  - ""
+  resources:
+  - pods/eviction
+  verbs:
+  - create
+- apiGroups:
+  - '*'
+  resources:
+  - '*/scale'
+  verbs:
+  - get
+- apiGroups:
   - autoscaling.gardener.cloud
   resources:
   - persistentvolumeclaimautoscalers
   verbs:
-  - create
-  - delete
   - get
   - list
   - patch
-  - update
   - watch
-- apiGroups:
-  - autoscaling.gardener.cloud
-  resources:
-  - persistentvolumeclaimautoscalers/finalizers
-  verbs:
-  - update
 - apiGroups:
   - autoscaling.gardener.cloud
   resources:
@@ -76,7 +55,6 @@ rules:
   verbs:
   - get
   - patch
-  - update
 - apiGroups:
   - storage.k8s.io
   resources:
