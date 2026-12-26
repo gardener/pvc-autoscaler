@@ -9,7 +9,7 @@ require (
 	github.com/evanphx/json-patch/v5 v5.9.11
 	github.com/go-logr/logr v1.4.4
 	github.com/onsi/ginkgo/v2 v2.35.0
-	github.com/onsi/gomega v1.45.1
+	github.com/onsi/gomega v1.47.5
 	github.com/prometheus/client_golang v1.24.1
 	github.com/prometheus/common v0.74.0
 	k8s.io/api v0.35.12
