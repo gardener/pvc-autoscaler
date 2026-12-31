@@ -97,6 +97,10 @@ func (m *Mutator) shouldGate(ctx context.Context, logger logr.Logger, pod *corev
 			continue
 		}
 
+		if _, ok := pvc.Annotations[common.AnnotationPreviousSize]; !ok {
+			continue
+		}
+
 		if !utils.IsPersistentVolumeClaimConditionTrue(pvc, corev1.PersistentVolumeClaimControllerResizeError) || utils.IsPersistentVolumeClaimConditionTrue(pvc, corev1.PersistentVolumeClaimFileSystemResizePending) {
 			continue
 		}
