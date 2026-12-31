@@ -193,8 +193,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 
 // evictPodsUsingPVC evicts all Pods that use the given PVC so that the volume can
 // be detached and resized offline. Eviction is used so PodDisruptionBudgets are
-// respected. Pods that are already terminating, not running, or not owned by a
-// workload controller are skipped.
+// respected. Pods that are already terminating or not running are skipped.
 func (r *Reconciler) evictPodsUsingPVC(ctx context.Context, logger logr.Logger, pvc *corev1.PersistentVolumeClaim) error {
 	pods, err := r.podsUsingPVC(ctx, pvc)
 	if err != nil {
