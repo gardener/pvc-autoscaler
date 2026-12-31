@@ -1,0 +1,13 @@
+---
+apiVersion: autoscaling.gardener.cloud/v1alpha1
+kind: PersistentVolumeClaimAutoscaler
+metadata:
+  name: test-pvca-6-z
+  namespace: pvc-autoscaler-system
+spec:
+  targetRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    name: test-pvc-6
+  volumePolicies:
+  - maxCapacity: 2Gi

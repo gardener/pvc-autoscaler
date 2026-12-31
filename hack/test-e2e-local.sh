@@ -452,6 +452,73 @@ function _test_off_resize_strategy() {
   _cleanup "${_pod_name}" "${_pvc_name}" "${_pvca_name}" "${_namespace}"
 }
 
+# Tests ownership resolution when a single PVC is claimed by more than one PVCA.
+# Exactly one of them must autoscale the PVC.
+function _test_ambiguous_pvca() {
+  local _pvc_yaml="${_TEST_MANIFESTS_DIR}/pvc-6.yaml"
+  local _pvca_controller_yaml="${_TEST_MANIFESTS_DIR}/pvca-6-a.yaml"
+  local _pvca_loser_yaml="${_TEST_MANIFESTS_DIR}/pvca-6-z.yaml"
+  local _pod_yaml="${_TEST_MANIFESTS_DIR}/pod-6.yaml"
+  local _pod_name=$( yq '.metadata.name' "${_pod_yaml}" )
+  local _pvc_name=$( yq '.metadata.name' "${_pvc_yaml}" )
+  local _pod_path=$( yq '.spec.containers[0].volumeMounts[0].mountPath' "${_pod_yaml}" )
+  local _pvca_controller_name=$( yq '.metadata.name' "${_pvca_controller_yaml}" )
+  local _pvca_loser_name=$( yq '.metadata.name' "${_pvca_loser_yaml}" )
+  local _namespace=$( yq '.metadata.namespace // "default"' "${_pod_yaml}" )
+
+  _msg_info "starting test: ambiguous PVCA ownership (two PVCAs, one PVC)"
+  _msg_info "creating test pvc, pvcas and pod ..."
+  _kubectl_create_with_storage_class "${_pvc_yaml}"
+
+  # Create the expected controller first so it is strictly older than the losing one.
+  kubectl create -f "${_pvca_controller_yaml}"
+  sleep 1
+  kubectl create -f "${_pvca_loser_yaml}"
+  kubectl create -f "${_pod_yaml}"
+
+  _msg_info "waiting for test pod to be ready ..."
+  kubectl wait "pod/${_pod_name}" \
+          --for condition=Ready \
+          --namespace "${_namespace}" \
+          --timeout 10m
+
+  # Drive the contested PVC above the threshold.
+  _consume bytes 9 1Gi "${_pod_name}" "${_namespace}" "${_pod_path}" pod_ambiguous
+  _wait_for_event Warning AmbiguousPersistentVolumeClaimAutoscaler "pvca/${_pvca_loser_name}"
+  _msg_info "verifying ${_pvca_loser_name} reports RecommendationAvailable=False ..."
+
+  local _got_reason
+  for i in $( seq 1 30 ); do
+    _got_reason=$( kubectl get pvca "${_pvca_loser_name}" -n "${_namespace}" \
+                           -o jsonpath='{.status.conditions[?(@.type=="RecommendationAvailable")].reason}' )
+    if [ "${_got_reason}" == "AmbiguousPersistentVolumeClaimAutoscaler" ]; then
+      break
+    fi
+    _msg_info "[${i}/30] RecommendationAvailable reason is '${_got_reason}', waiting for AmbiguousPersistentVolumeClaimAutoscaler..."
+    sleep 10
+  done
+  if [ "${_got_reason}" != "AmbiguousPersistentVolumeClaimAutoscaler" ]; then
+    _msg_error "pvca ${_namespace}/${_pvca_loser_name} RecommendationAvailable reason is '${_got_reason}' (want AmbiguousPersistentVolumeClaimAutoscaler)" 1
+  fi
+  _msg_info "confirmed: ${_pvca_loser_name} stood down"
+
+  # The controller must autoscale the PVC. It emits the ambiguity warning on the
+  # PVC object itself.
+  _wait_for_event Warning AmbiguousPersistentVolumeClaimAutoscaler "pvc/${_pvc_name}"
+  _wait_for_event Warning UsedSpaceThresholdReached "pvc/${_pvc_name}"
+  _wait_for_event Normal ResizingStorage "pvc/${_pvc_name}"
+  _wait_for_event Normal Resizing "pvc/${_pvc_name}"
+  _wait_for_event Normal FileSystemResizeSuccessful "pvc/${_pvc_name}"
+
+  # The stronger PVCA resized the contested PVC to 2Gi.
+  _ensure_pvc_capacity "${_pvc_name}" "${_namespace}" 2Gi
+  _msg_info "confirmed: ${_pvca_controller_name} autoscaled the contested PVC"
+
+  kubectl --namespace "${_namespace}" delete pod "${_pod_name}"
+  kubectl --namespace "${_namespace}" delete pvc "${_pvc_name}"
+  kubectl --namespace "${_namespace}" delete pvca "${_pvca_controller_name}" "${_pvca_loser_name}"
+}
+
 # Cleanup helper for the StatefulSet-based test. StatefulSets do not delete
 # their PVCs, so we drop them explicitly.
 function _cleanup_statefulset() {
@@ -507,6 +574,11 @@ function _main() {
 
   if ! _test_off_resize_strategy; then
     _msg_error "test Off resize strategy has failed" 0
+    _has_failed="true"
+  fi
+
+  if ! _test_ambiguous_pvca; then
+    _msg_error "test ambiguous PVCA ownership has failed" 0
     _has_failed="true"
   fi
 
